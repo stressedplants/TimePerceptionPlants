@@ -1,0 +1,26 @@
+{
+    "id": "150E0B2F",
+    "path": "~/GitHub/SyncTimePerceptionPlants - Copy/sync_R_analysis/R/18_compile_data.R",
+    "project_path": "R/18_compile_data.R",
+    "type": "r_source",
+    "hash": "0",
+    "contents": "",
+    "dirty": true,
+    "created": 1796059329929.0,
+    "source_on_save": false,
+    "relative_order": 20,
+    "properties": {
+        "source_window_id": "",
+        "Source": "Source",
+        "cursorPosition": "504,3",
+        "scrollLine": "497"
+    },
+    "folds": "",
+    "lastKnownWriteTime": 1796059739,
+    "encoding": "UTF-8",
+    "collab_server": "",
+    "source_window": "",
+    "last_content_update": 1796059810985,
+    "read_only": false,
+    "read_only_alternatives": []
+}

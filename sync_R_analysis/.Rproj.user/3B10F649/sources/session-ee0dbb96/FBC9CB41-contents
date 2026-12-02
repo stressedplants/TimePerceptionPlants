@@ -1,0 +1,1224 @@
+#libraries
+library(ggplot2) 
+library(maps) 
+library(pheatmap)
+library(seqinr)
+library(RColorBrewer)
+
+#################################
+#  In this section, we will explore two KH genes
+#################################
+
+kh17="AT3G32940"
+kh29="AT5G56140"
+
+############################
+#Q1: how do the sequences vary over ecotypes?
+
+#first, we downloaded the pseudogenes of these genes from the 1001 genome project
+#then, we used clustalo to go a multiple sequence alignment
+
+#Step 1: load in multiple sequence alignment
+kh17Aln=read.alignment('data/clustal0-kh17.aln-clustal_num', format="clustal")
+kh29Aln=read.alignment('data/clustal0-kh29.aln-clustal_num', format="clustal")
+
+
+png('FigS_mutationalProfilekh1729.png', width=4, height=6, unit='in', res=600)
+par(mfrow=c(2,1))
+
+
+kh17SeqAln=sapply(kh17Aln$seq, function(i){
+  seq=i[1]
+  seq=gsub("\t", "", seq)
+  seq=gsub('[[:digit:]]+', '', seq)
+  seq
+})
+
+kh29SeqAln=sapply(kh29Aln$seq, function(i){
+  seq=i[1]
+  seq=gsub("\t", "", seq)
+  seq=gsub('[[:digit:]]+', '', seq)
+  seq
+})
+
+#Step 2: How much does each sequence vary from the consensus sequence?
+
+#a) calculate consensus sequence
+matChar=sapply(strsplit(kh17SeqAln, ""), function(i){unlist(i)})
+kh17MatChar=matChar
+
+freq=apply(matChar, 1, function(i){
+  table(factor(i, levels=c("-", "n", "a", "c", "g", "t")))
+})
+
+
+consensus=apply(freq, 2, function(i){
+  names(i)[which.max(i)]
+})
+
+#print sequence without gaps
+paste(gsub("-", "",consensus), collapse='')
+
+#print sequence with gaps
+paste(consensus, collapse='')
+
+#this was searched in blastx to identify the locations of conserved domains:
+#KH: 1768-1857
+#Atrophin-1:230-967
+
+#calculate which regions have the most mutations
+consensusLevel=apply(freq, 2, function(i){
+  c(max(i)/sum(i), max(i[3:6])/sum(i[3:6]))
+})
+
+#average over space for greater clarity:
+by=10
+movingAvg=sapply(c(1:(length(consensusLevel[1,])-by)), function(i){
+  mean(consensusLevel[1,i:(i+by)])
+})
+plot(movingAvg, type='l', xlab='position (bp)', ylab='identity', main="KH17 mutational profile")
+#KH: 1768-1857
+#Atrophin-1:230-967
+abline(v=c(1768, 1857, 230, 967)+by/2)
+hotspots=which(consensusLevel[2,]<0.95)
+hotspots=hotspots[which(hotspots<length(movingAvg))]
+points(c(1:length(movingAvg))[hotspots], consensusLevel[2,hotspots], pch=20, col='grey')
+
+
+###########
+##repeat for kn29
+matChar=sapply(strsplit(kh29SeqAln, ""), function(i){unlist(i)})
+k29MatchChar=matChar
+
+freq=apply(matChar, 1, function(i){
+  table(factor(i, levels=c("-", "n", "a", "c", "g", "t")))
+})
+
+
+consensus=apply(freq, 2, function(i){
+  names(i)[which.max(i)]
+})
+
+#print sequence without gaps
+paste(gsub("-", "",consensus), collapse='')
+
+#print sequence with gaps
+paste(consensus, collapse='')
+
+#this was searched in blastx to identify the locations of conserved domains:
+#KH 2191-2331	0e+00
+#KH 1871-1915	0e+00
+#KH 1992-2108	0e+00
+
+#calculate which regions have the most mutations
+consensusLevel=apply(freq, 2, function(i){
+  c(max(i)/sum(i), max(i[3:6])/sum(i[3:6]))
+})
+
+#average over space for greater clarity:
+by=10
+movingAvg=sapply(c(1:(length(consensusLevel[1,])-by)), function(i){
+  mean(consensusLevel[1,i:(i+by)])
+})
+plot(movingAvg, type='l', xlab='position (bp)', ylab='identity', main="KH29 mutational profile")
+
+#KH 2191-2331	0e+00
+#KH 1871-1915	0e+00
+#KH 1992-2108	0e+00
+abline(v=c(2191, 2331, 1871, 1915, 1992, 2108)+by/2)
+hotspots=which(consensusLevel[2,]<0.95)
+hotspots=hotspots[which(hotspots<length(movingAvg))]
+points(c(1:length(movingAvg))[hotspots], consensusLevel[2,hotspots], pch=20, col='grey')
+
+dev.off()
+
+
+
+#############################################
+#Q2: How are the ecotypes grouped and how does that correlate with the world map?
+
+#Step 1: cluster mutational profiles of ecotypes
+
+matChar=kh17MatChar
+numberMatches=apply(matChar,2, function(i){
+  apply(matChar,2, function(j){
+    length(which(i==j & i!='n' & j!='n'))
+  })
+})
+
+#include only sequences without too many ns: THRESHOLD=90%*********
+notNCount=apply(matChar, 2, function(i){
+  length(which(i!='n'))
+})
+hist(notNCount)
+
+ids=which(notNCount>(0.9*max(notNCount)))
+
+a=pheatmap(numberMatches[ids, ids]/dim(matChar)[1], cutree_rows=5, cutree_cols = 5, file='kh17_ecotypeClusters.png')
+
+kh17Clusts=cutree(a$tree_row, 5)
+
+kh17SubNames=kh17Aln$nam[ids]
+names(kh17Clusts)=kh17SubNames
+
+##repeat with kh29
+
+matChar=k29MatchChar
+numberMatches=apply(matChar,2, function(i){
+  apply(matChar,2, function(j){
+    length(which(i==j & i!='n' & j!='n'))
+  })
+})
+
+#include only sequences without too many ns: THRESHOLD=90%*********
+notNCount=apply(matChar, 2, function(i){
+  length(which(i!='n'))
+})
+hist(notNCount)
+
+ids=which(notNCount>(0.9*max(notNCount)))
+a=pheatmap(numberMatches[ids, ids]/dim(matChar)[1])
+a=pheatmap(numberMatches[ids, ids]/dim(matChar)[1], cutree_rows=5, cutree_cols = 5, file='KH29_ecotypeClusters.png')
+
+kh29Clusts=cutree(a$tree_row, 5)
+
+kh29SubNames=kh29Aln$nam[ids]
+names(kh29Clusts)=kh29SubNames
+
+###################################
+#
+# Q: now plot these variants on the world map
+
+#load ecotypes
+#read in ecotype maps
+ecotypes=read.csv('data/ecotypes.csv', header=T, encoding="Latin-1")
+
+#Do kh17 first
+
+group1=sort(as.numeric(sapply(strsplit(kh17SubNames[which(kh17Clusts==1)], "\\|"), function(i){i[4]})))
+group1Eco=ecotypes[which(ecotypes$pk %in% group1),]
+
+group2=sort(as.numeric(sapply(strsplit(kh17SubNames[which(kh17Clusts==2)], "\\|"), function(i){i[4]})))
+group2Eco=ecotypes[which(ecotypes$pk %in% group2),]
+
+group3=sort(as.numeric(sapply(strsplit(kh17SubNames[which(kh17Clusts==3)], "\\|"), function(i){i[4]})))
+group3Eco=ecotypes[which(ecotypes$pk %in% group3),]
+
+group4=sort(as.numeric(sapply(strsplit(kh17SubNames[which(kh17Clusts==4)], "\\|"), function(i){i[4]})))
+group4Eco=ecotypes[which(ecotypes$pk %in% group4),]
+
+group5=sort(as.numeric(sapply(strsplit(kh17SubNames[which(kh17Clusts==5)], "\\|"), function(i){i[4]})))
+group5Eco=ecotypes[which(ecotypes$pk %in% group5),]
+
+latitude=list(group1Eco$latitude, group2Eco$latitude,group3Eco$latitude,group4Eco$latitude,group5Eco$latitude)
+dev.off()
+boxplot(latitude) #group 5 is the big conserved group; group 2 is the other group; group 1 is between
+
+
+mergeEco=rbind(group1Eco, group2Eco, group3Eco, group4Eco, group5Eco)
+mergeEco$groupolour=c(rep("lightblue", length(group1)),
+                      rep("blue", length(group2)),
+                      rep("grey", length(group3)),
+                      rep("pink", length(group4)),
+                      rep("red", length(group5)))
+
+plot(mergeEco$latitude, mergeEco$longitude, col=mergeEco$groupolour, pch=20)
+
+map(database="world", xlim=c(min(mergeEco$longitude, na.rm=T), max(mergeEco$longitude, na.rm=T)), 
+                      ylim=c(min(mergeEco$latitude, na.rm=T), max(mergeEco$latitude, na.rm=T))) 
+
+# marking points on map 
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, pch=19, cex=0.5)
+
+
+##zoom in on Europe
+map(database="world", xlim=c(-20, 100), 
+    ylim=c(30, 65) )
+
+# marking points on map 
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, pch=19, cex=0.5)
+
+
+#####################
+# How does this correlate with ecotype flowering time?
+ecotypeFT=read.csv('data/ecotypeFloweringTimes.csv', header=T)
+
+lowerNames=sapply(paste(ecotypes$name), function(i){
+  print(i)
+  try(tolower(paste(i)))})
+
+nameMap=cbind(ecotypes$name, lowerNames)
+
+easyIDs=lapply(ecotypeFT$Accession, function(i){
+  a=tolower(i)
+  a=grep(a, lowerNames)
+  if(length(a)==0){print(i)}else{a}
+})
+
+#add appropriate name
+accessionMatched=sapply(easyIDs, function(i){lowerNames[i[1]]})
+
+ecotypeFT$accessionLower=accessionMatched
+
+
+#which of these have good kh17 sequences?
+lowerNamesMerge=sapply(paste(mergeEco$name), function(i){
+  print(i)
+  try(tolower(paste(i)))})
+
+col=apply(ecotypeFT, 1, function(i){
+  temp=i['accessionLower']
+  me_id=which(lowerNamesMerge==temp)
+  if(length(me_id>0)){
+  mergeEco$groupolour[me_id]
+  }else{'white'}
+})
+
+
+#############################
+# What is the association between flowering time, flowering stdev and kh17?
+
+ecotypeFT$latitude=sapply(ecotypeFT$accessionLower, function(i){
+  mergeEco$latitude[which(lowerNamesMerge==i)]
+})
+
+ecotypeFT$longitude=sapply(ecotypeFT$accessionLower, function(i){
+  mergeEco$longitude[which(lowerNamesMerge==i)]
+})
+
+plot(ecotypeFT$mean.ft, ecotypeFT$se.ft, col=col)
+incl=which(col!='white')
+ecokh17=ecotypeFT[incl,]
+rownames(ecokh17)=ecokh17$Accession
+orderFT=order(as.numeric(ecokh17$longitude))
+
+pdf('Fig_NaturalEcotypeFloweringTime.pdf', width=8, height=14)
+par(mfrow=c(3, 1))
+
+##zoom in on Europe
+map(database="world", xlim=c(-20, 100), 
+    ylim=c(30, 65) )
+
+# marking points on map 
+points(x = ecokh17$longitude, y = ecokh17$latitude, labels=ecokh17$Accessions, col = col[incl], pch=19, cex=1)
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, cex=0.5)
+
+barplot(ecokh17$mean.ft[orderFT], col=col[incl[orderFT]], names=ecokh17$Accession[orderFT], las=2, ylab='flowering time mean (d)')
+barplot(ecokh17$se.ft[orderFT], col=col[incl[orderFT]], names=ecokh17$Accession[orderFT], las=2, ylab='flowering time standard error (d)')
+
+
+dev.off()
+
+
+##########################################################
+##make map-related plots for KH29
+
+group1=sort(as.numeric(sapply(strsplit(kh29SubNames[which(kh29Clusts==1)], "\\|"), function(i){i[4]})))
+group1Eco=ecotypes[which(ecotypes$pk %in% group1),]
+
+group2=sort(as.numeric(sapply(strsplit(kh29SubNames[which(kh29Clusts==2)], "\\|"), function(i){i[4]})))
+group2Eco=ecotypes[which(ecotypes$pk %in% group2),]
+
+group3=sort(as.numeric(sapply(strsplit(kh29SubNames[which(kh29Clusts==3)], "\\|"), function(i){i[4]})))
+group3Eco=ecotypes[which(ecotypes$pk %in% group3),]
+
+group4=sort(as.numeric(sapply(strsplit(kh29SubNames[which(kh29Clusts==4)], "\\|"), function(i){i[4]})))
+group4Eco=ecotypes[which(ecotypes$pk %in% group4),]
+
+group5=sort(as.numeric(sapply(strsplit(kh29SubNames[which(kh29Clusts==5)], "\\|"), function(i){i[4]})))
+group5Eco=ecotypes[which(ecotypes$pk %in% group5),]
+
+latitude=list(group1Eco$latitude, group2Eco$latitude,group3Eco$latitude,group4Eco$latitude,group5Eco$latitude)
+dev.off()
+boxplot(latitude) #group 5 is the big conserved group; group 2 is the other group; group 1 is between
+
+
+mergeEco=rbind(group1Eco, group2Eco, group3Eco, group4Eco, group5Eco)
+mergeEco$groupolour=c(rep("blue", length(group1)),
+                      rep("grey", length(group2)),
+                      rep("grey", length(group3)),
+                      rep("pink", length(group4)),
+                      rep("red", length(group5)))
+
+plot(mergeEco$latitude, mergeEco$longitude, col=mergeEco$groupolour, pch=20)
+
+map(database="world", xlim=c(min(mergeEco$longitude, na.rm=T), max(mergeEco$longitude, na.rm=T)), 
+    ylim=c(min(mergeEco$latitude, na.rm=T), max(mergeEco$latitude, na.rm=T))) 
+
+# marking points on map 
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, pch=19, cex=0.5)
+
+
+##zoom in on Europe
+map(database="world", xlim=c(-20, 100), 
+    ylim=c(30, 65) )
+
+# marking points on map 
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, pch=19, cex=0.5)
+
+
+#####################
+# How does this correlate with ecotype flowering time?
+ecotypeFT=read.csv('data/ecotypeFloweringTimes.csv', header=T)
+
+lowerNames=sapply(paste(ecotypes$name), function(i){
+  print(i)
+  try(tolower(paste(i)))})
+
+easyIDs=lapply(ecotypeFT$Accession, function(i){
+  a=tolower(i)
+  a=grep(a, lowerNames)
+  if(length(a)==0){print(i)}else{a}
+})
+
+#add appropriate name
+accessionMatched=sapply(easyIDs, function(i){lowerNames[i[1]]})
+
+ecotypeFT$accessionLower=accessionMatched
+
+#which of these have good kh29 sequences?
+lowerNamesMerge=sapply(paste(mergeEco$name), function(i){
+  print(i)
+  try(tolower(paste(i)))})
+
+col=apply(ecotypeFT, 1, function(i){
+  temp=i['accessionLower']
+  me_id=which(lowerNamesMerge==temp)
+  if(length(me_id>0)){
+    mergeEco$groupolour[me_id]
+  }else{'white'}
+})
+
+
+
+#############################
+# What is the association between flowering time, flowering stdev and kh29?
+
+ecotypeFT$latitude=sapply(ecotypeFT$accessionLower, function(i){
+  mergeEco$latitude[grep(i, lowerNamesMerge)]
+})
+
+ecotypeFT$longitude=sapply(ecotypeFT$accessionLower, function(i){
+  mergeEco$longitude[which(lowerNamesMerge==i)]
+})
+
+plot(ecotypeFT$mean.ft, ecotypeFT$se.ft, col=col)
+incl=which(col!='white')
+ecokh29=ecotypeFT[incl,]
+rownames(ecokh29)=ecokh29$Accession
+orderFT=order(as.numeric(ecokh29$longitude))
+
+pdf('Fig_NaturalEcotypeFloweringTime_kh29.pdf', width=8, height=14)
+par(mfrow=c(3, 1))
+
+##zoom in on Europe
+map(database="world", xlim=c(-20, 100), 
+    ylim=c(30, 65) )
+
+# marking points on map 
+points(x = ecokh29$longitude, y = ecokh29$latitude, labels=ecokh29$Accessions, col = col[incl], pch=19, cex=1)
+points(x = mergeEco$longitude, y = mergeEco$latitude, col = mergeEco$groupolour, cex=0.5)
+
+barplot(ecokh29$mean.ft[orderFT], col=col[incl[orderFT]], names=ecokh29$Accession[orderFT], las=2, ylab='flowering time mean (d)')
+barplot(ecokh29$se.ft[orderFT], col=col[incl[orderFT]], names=ecokh29$Accession[orderFT], las=2, ylab='flowering time standard error (d)')
+
+
+dev.off()
+
+
+
+
+
+########################################
+# Look at the variants
+
+#######
+# let us look at the actual variants present
+
+vcf=read.table(file = "BAMs/all_Control_combined.vcf", header=F)
+
+colVCF=read.table(file = "BAMs/all_Control_combined.vcf", header=F, comment.char="", skip = 44, nrows=1)
+
+colnames(vcf)=colVCF
+
+#only include kh17 variants
+chr=3
+start=13490828
+stop=13493834
+
+
+vcf=vcf[which(vcf[,1]==paste("Chr", chr, sep='')),]
+
+vcf=vcf[which(as.numeric(vcf[,2])>=start),]
+
+vcf=vcf[which(as.numeric(vcf[,2])<=stop),]
+
+cleaned=apply(vcf, 1, function(i){
+  idsW=grep("0/0", i)
+  idsH=c(grep("0/1", i),grep("1/0", i))
+  idsT=grep("1/1", i)
+  idsM=grep("./.", i)
+  temp=i
+  temp[idsM]="M"
+  temp[idsW]="W"
+  temp[idsH]="H"
+  temp[idsT]="T"
+  temp
+})
+
+cleaned=t(cleaned)
+
+
+#merge variants for split lanes
+l3=grep("L3", colnames(cleaned))
+l4=grep("L4", colnames(cleaned))
+
+replace=sapply(1:length(l3), function(i){
+  a=cleaned[,l3[i]]
+  b=cleaned[,l4[i]]
+  
+  temp=a
+  temp[which(a=="M")]=b[which(a=="M")]
+  temp[which(a=="H" | b=="H")]="H"
+  temp
+})
+
+cleaned[,l3]=replace
+cleaned=cleaned[,-l4]
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+#remove variants where either T or W are zero
+cleaned=cleaned[which(variantDist[1,]!=0 & variantDist[2,]!=0),]
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+#replace T and W so that W is the most common variant
+
+cleaned=t(apply(cleaned, 1, function(i){
+  if(length(which(i=="T"))>length(which(i=="W"))){
+    
+    temp=i
+    temp[which(i=='W')]='T'
+    temp[which(i=='T')]='W'
+    temp
+  }else{i}
+}))
+
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+annotCols=data.frame(t(cleaned[,-c(1:9)]))
+rownames(annotCols)=gsub("_L3_results", "", rownames(annotCols))
+
+countType=apply(annotCols, 1, function(i){
+  table(factor(i, levels=c('W', 'T', 'H', 'M')))
+})
+
+classification_kh17=apply(countType, 2, function(i){
+  if(i['H']>(1/3)*sum(i[1:3])){'H'}else{
+  
+  c('W', 'T', 'H')[which.max(i[1:3])]
+  }
+})
+
+
+
+
+
+vcf=read.table(file = "BAMs/all_Control_combined.vcf", header=F)
+
+colVCF=read.table(file = "BAMs/all_Control_combined.vcf", header=F, comment.char="", skip = 44, nrows=1)
+
+colnames(vcf)=colVCF
+
+#only include kh29 variants
+chr=5
+#22725238 - 22728473
+start=22725238
+stop=22728473
+
+vcf=vcf[which(vcf[,1]==paste("Chr", chr, sep='')),]
+
+vcf=vcf[which(as.numeric(vcf[,2])>=start),]
+
+vcf=vcf[which(as.numeric(vcf[,2])<=stop),]
+
+cleaned=apply(vcf, 1, function(i){
+  idsW=grep("0/0", i)
+  idsH=c(grep("0/1", i),grep("1/0", i))
+  idsT=grep("1/1", i)
+  idsM=grep("./.", i)
+  temp=i
+  temp[idsM]="M"
+  temp[idsW]="W"
+  temp[idsH]="H"
+  temp[idsT]="T"
+  temp
+})
+
+cleaned=t(cleaned)
+
+
+#merge variants for split lanes
+l3=grep("L3", colnames(cleaned))
+l4=grep("L4", colnames(cleaned))
+
+replace=sapply(1:length(l3), function(i){
+  a=cleaned[,l3[i]]
+  b=cleaned[,l4[i]]
+  
+  temp=a
+  temp[which(a=="M")]=b[which(a=="M")]
+  temp[which(a=="H" | b=="H")]="H"
+  temp
+})
+
+cleaned[,l3]=replace
+cleaned=cleaned[,-l4]
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+#remove variants where either T or W are zero
+cleaned=cleaned[which(variantDist[1,]!=0 & variantDist[2,]!=0),]
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+#replace T and W so that W is the most common variant
+
+cleaned=t(apply(cleaned, 1, function(i){
+  if(length(which(i=="T"))>length(which(i=="W"))){
+    
+    temp=i
+    temp[which(i=='W')]='T'
+    temp[which(i=='T')]='W'
+    temp
+  }else{i}
+}))
+
+
+variantDist=apply(cleaned[,-c(1:9)], 1, function(i){table(factor(i, levels=c("W", "T", "H", "M")))})
+
+annotCols=data.frame(t(cleaned[,-c(1:9)]))
+rownames(annotCols)=gsub("_L3_results", "", rownames(annotCols))
+
+countType=apply(annotCols, 1, function(i){
+  table(factor(i, levels=c('W', 'T', 'H', 'M')))
+})
+
+
+classification_kh29=apply(countType, 2, function(i){
+  if(i['H']>(1/3)*sum(i[1:3])){'H'}else{
+    
+    c('W', 'T', 'H')[which.max(i[1:3])]
+  }
+})
+
+###let us add the _T to the two classification variables
+class_kh17=c(classification_kh17, classification_kh17[-c(1:4)])
+names(class_kh17)=c(names(classification_kh17), 
+             gsub('_C', '_T', names(classification_kh17[-c(1:4)])))
+
+class_kh29=c(classification_kh29, classification_kh29[-c(1:4)])
+names(class_kh29)=c(names(classification_kh29), 
+                    gsub('_C', '_T', names(classification_kh29[-c(1:4)])))
+
+
+#############################################################################
+####Let us look whether the splice variants in MAFs correlate with these two KH types
+
+#######
+# For the important lines, look at the splice variants over gene expression
+setwd('BAMs/mapping_output/mapping_output')
+
+
+flcfamily=c("AT5G10140", "AT1G77080", "AT5G65050", "AT5G65060", "AT5G65070", "AT5G65080")
+chr=      c(5, 1, 5, 5, 5, 5)
+starts=   c(3173382, 28955522, 25982254, 25987309, 25992243, 25997594)
+stops=    c(3179448, 28960111, 25986435, 25991412, 25996174, 26002330)
+
+getSplicesInRange <- function(chr, start, stop, sj){
+  temp=sj[which(sj[,1]==paste("Chr", chr, sep="")),]
+  temp=temp[which(temp[,2]>=start),]
+  temp[which(temp[,3]<=stop),]
+}
+
+
+flcGene=1
+line=1
+importantLines_T=unique(gsub("_C", "_T", list.dirs(path='.', full.names = F, recursive=F)))
+importantLines_C=unique(gsub("_T", "_C", list.dirs(path='.', full.names = F, recursive=F)))
+
+splicesInKeyLines=lapply(1:length(importantLines_C), function(line){
+  
+  #T
+  fileT=read.table(paste(importantLines_T[line], "\\SJ.out.tab", sep=""))
+  
+  #C
+  fileC=read.table(paste(importantLines_C[line], "\\SJ.out.tab", sep=""))
+  
+  lapply(1:length(flcfamily), function(flcGene){
+    
+    fileT_sj=getSplicesInRange(chr[flcGene], starts[flcGene], stops[flcGene], fileT)
+    fileC_sj=getSplicesInRange(chr[flcGene], starts[flcGene], stops[flcGene], fileC)
+    
+    list(T_sj=fileT_sj, C_sj=fileC_sj)
+    
+  })
+})
+
+#find unique splice junctions
+uniqueSJ=lapply(1:length(flcfamily), function(flcGene){
+  unique(unlist(lapply(1:length(importantLines_C), function(line){
+    flc=splicesInKeyLines[[line]][[flcGene]]
+    a=paste(flc[[1]][,1], flc[[1]][,2], flc[[1]][,3])
+    b=paste(flc[[2]][,1], flc[[2]][,2], flc[[2]][,3])
+    unique(c(a,b))
+  })))
+})
+
+uniqueTablesMergedPerGene=lapply(1:length(uniqueSJ), function(flcGene){
+  line_sj=lapply(1:length(importantLines_C), function(line){
+    print("start")
+    print(paste(line, flcGene))
+    
+    
+    flc_t=splicesInKeyLines[[line]][[flcGene]][[1]]
+    flc_c=splicesInKeyLines[[line]][[flcGene]][[2]]
+    
+    
+    sj_id_t=paste(flc_t[,1], flc_t[,2], flc_t[,3])
+    sj_id_c=paste(flc_c[,1], flc_c[,2], flc_c[,3])
+    
+    
+    tC=sapply(uniqueSJ[[flcGene]], function(sj){
+      if(sj %in% sj_id_t){
+        flc_t[which(sj_id_t==sj),7][1]
+        
+      }else{0}
+    })
+    
+    cC=sapply(uniqueSJ[[flcGene]], function(sj){
+      if(sj %in% sj_id_c){
+        flc_c[which(sj_id_c==sj),7][1]
+        
+      }else{0}
+    })
+    
+    cbind(tC, cC)
+  })
+  
+  print(dim(line_sj[[1]]))
+  do.call(cbind, line_sj)
+  
+})
+
+#########################################
+# Now, make a nice heatmap of splice junctions, split by variants in KH genes
+
+#normalise separately for each gene
+uniqueTablesMergedPerGeneNorm=lapply(uniqueTablesMergedPerGene, function(tab){
+  apply(tab, 2, function(j){j/sum(j)})
+})
+
+#make a nice splice map
+map=do.call(rbind, uniqueTablesMergedPerGeneNorm)
+map_count=do.call(rbind, uniqueTablesMergedPerGene)
+#column names
+colnames(map)=c(rbind(importantLines_C,importantLines_T))
+colnames(map_count)=colnames(map)
+annotCol=data.frame(row.names = colnames(map), 
+                    tc=rep(c("C", "T"), length(importantLines_C)))
+
+write.csv(map_count, '../../spliceJunctionsWithinGene.csv')
+
+annotCol$kh17="W"
+annotCol$kh29='W'
+
+annotCol[names(class_kh17)[which(class_kh17=='T')],'kh17']="T"
+annotCol[names(class_kh17)[which(class_kh17=='H')],'kh17']="H"
+
+annotCol[names(class_kh29)[which(class_kh29=='T')],'kh29']="T"
+annotCol[names(class_kh29)[which(class_kh29=='H')],'kh29']="H"
+
+#merge rare rows into a rareRowCol
+thresh=0.001*length(rowSums(map))
+idsCommon=which(rowSums(map)>thresh)
+sumUncommon=colSums(map[-idsCommon,])/length(which(rowSums(map)<=thresh))
+map=rbind(map[idsCommon,], sumUncommon)
+
+#how much do the sequences correlate with each other?
+crosscor=apply(annotCols, 1, function(i){
+  apply(annotCols, 1, function(j){
+    length(which(i==j))
+  })
+})
+
+a=pheatmap(crosscor)
+kh17Clusts=cutree(a$tree_col, 3)
+kh17Clusts2=kh17Clusts
+names(kh17Clusts2)=gsub("_C", "_T", names(kh17Clusts))
+kh17Clusts=c(kh17Clusts, kh17Clusts2)
+annotCol$variants='W'
+annotCol[unique(names(kh17Clusts)[which(kh17Clusts==1)]), "variants"]='T'
+annotCol[unique(names(kh17Clusts)[which(kh17Clusts==3)]), "variants"]='H'
+annotCol$variants=factor(annotCol$variants)
+print('about to do pheatmap')
+#if(g==5 | g==6){
+#  print(dim(map))
+#  rm=which(apply(map, 2, function(i){sd(i)})==0)
+#  print(rm)
+#  map=map[,-rm]
+#}
+
+annot_row=data.frame(row.names=rownames(map))
+annot_row$gene=as.factor(sapply(rownames(map), function(i){
+  if(i=='sumUncommon'){
+    'sum'
+  }else{
+    flcfamily[which(sapply(uniqueTablesMergedPerGene, function(j){
+      i %in% rownames(j)
+    }))]
+  }
+}))
+
+
+annot_row$gene=as.factor(annot_row$gene)
+
+annot_colours=list(
+  kh29=c("H"='violet', "T"='blue', "W"="lightgrey"),
+  kh17=c("H"='violet', "T"='blue', "W"="lightgrey"),
+  tc=c("C"="black", "T"="lightyellow"),
+  gene=c("AT1G77080"="lightgreen", "AT5G10140"="darkgreen", "AT5G65050"="lightblue", "AT5G65060"="cornflowerblue", "sum"="white")
+)
+
+variantSet=pheatmap(map, scale='none', annotation_colors=annot_colours, annotation_row=data.frame(annot_row), annotation_col = annotCol, main="combined", cutree_cols=2)
+cl=cutree(variantSet$tree_col,2)
+#grab most different ones and make condensed plot
+id_variants=which(sapply(1:dim(map)[1], function(i){
+  a=map[i, names(cl)[which(cl==1)]]
+  b=map[i, names(cl)[which(cl==2)]]
+  t.test(a, b)$p.value<0.05
+}))
+variantSet=pheatmap(map[id_variants,], scale='row',labels_col=NA, color = colorRampPalette(rev(brewer.pal(n = 11, name =
+                                                                                                            "RdBu")))(100), annotation_colors=annot_colours, annotation_row=data.frame(annot_row), annotation_col = annotCol, main="combined", cutree_cols=2)
+
+annotCol$KH=paste(annotCol$kh17, annotCol$kh29)
+
+annot_colours=list(
+  KH=c("T T"="black", "T H"="mediumblue", "T W"="lightblue", 'H T'='mediumblue', 'W T'='lightblue', 'H W'='pink', 'W H'='pink', 'W W'='white'),
+  
+ # KH=c("T T"="black", "T H"="darkblue", "T W"="cornflowerblue", 'H T'='darkmagenta', 'W T'='violet', 'H W'='lightblue', 'W H'='pink', 'W W'='white'),
+  kh29=c("H"='violet', "T"='blue', "W"="lightgrey"),
+  kh17=c("H"='violet', "T"='blue', "W"="lightgrey"),
+  tc=c("C"="black", "T"="lightyellow"),
+  gene=c("AT1G77080"="yellow", "AT5G65050"="darkgreen", "AT5G65060"="lightgreen", "sum"="white")
+)
+
+setwd('../../..')
+
+variantSet=pheatmap(map[id_variants,], scale='row',labels_col='line', color = colorRampPalette(rev(brewer.pal(n = 11, name =
+                                                                                                            "RdBu")))(100), annotation_colors=annot_colours, annotation_row=data.frame(annot_row), annotation_col = annotCol[,c('tc','KH')], main="combined", cutree_cols=2, file='Fig_KH_spliceHeatmap.pdf')
+
+dev.off()
+variantSet=pheatmap(map, scale='none', color = colorRampPalette(rev(brewer.pal(n = 11, name =
+                                                                                                                "RdBu")))(100), cluster_rows=F, annotation_colors=annot_colours, annotation_col = annotCol[,c('tc','KH')], main="combined", cutree_cols=2)
+
+stspl=sapply(strsplit(rownames(map[which(annot_row$gene=='AT5G65050'),]), ' '), function(i){i[2]})
+unique(stspl)
+
+
+
+####################################
+# Now, link the expression of the two KH genes with evening complex genes and light entrainment genes
+####################################
+
+rnaseq=read.csv('data/tnz_ws2_ril_TPM_table_3.csv', header=T)
+rownames(rnaseq)=rnaseq[,1]
+evening=c("AT2G25930", "AT2G40080", "AT3G46640")
+lightentrainment=c("AT5G57360", "AT5G64170", "AT5G06980", "AT3G12320", "AT3G54500")
+
+system=c(kh17, kh29)
+
+corsClockSystem=sapply(evening, function(i){
+  sapply(c(kh17, kh29), function(j){
+    
+    if(max(as.numeric(rnaseq[i,-1]))>10){
+      
+      pch_tc=c(19, 3)
+      names(pch_tc)=c('T', 'C')
+      
+      order=colnames(rnaseq[,-1])
+      tempAnnotCol=annotCol[order,]
+      if(j==kh17){
+      plot(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]), main=paste(i,j), col=annot_colours$kh17[tempAnnotCol$kh17], pch=pch_tc[tempAnnotCol$tc], xlab=i, ylab=j)
+      }else{
+        plot(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]), main=paste(i,j), col=annot_colours$kh29[tempAnnotCol$kh29], pch=pch_tc[tempAnnotCol$tc], xlab=i, ylab=j)
+        
+      }
+      #points(as.numeric(rnaseq[i,idsMany]), as.numeric(rnaseq[j,idsMany]), col=annot_colours$kh17[annotCol$kh17], pch=19)
+      #points(as.numeric(rnaseq[i,idsSome]), as.numeric(rnaseq[j,idsSome]), col='violet', pch=19)
+      
+      #points(as.numeric(rnaseq[i,idsManyT]), as.numeric(rnaseq[j,idsManyT]), col='grey', pch=3)
+      #points(as.numeric(rnaseq[i,idsSomeT]), as.numeric(rnaseq[j,idsSomeT]), col='violet', pch=3)
+      
+    }
+    #cor(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]))
+  })
+})
+
+
+corsClockSystem=sapply(lightentrainment, function(i){
+  sapply(c(kh17, kh29), function(j){
+    
+    if(max(as.numeric(rnaseq[i,-1]))>10){
+      
+      pch_tc=c(19, 3)
+      names(pch_tc)=c('T', 'C')
+      
+      order=colnames(rnaseq[,-1])
+      tempAnnotCol=annotCol[order,]
+      if(j==kh17){
+        plot(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]), main=paste(i,j), col=annot_colours$kh17[tempAnnotCol$kh17], pch=pch_tc[tempAnnotCol$tc], xlab=i, ylab=j)
+      }else{
+        plot(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]), main=paste(i,j), col=annot_colours$kh29[tempAnnotCol$kh29], pch=pch_tc[tempAnnotCol$tc], xlab=i, ylab=j)
+        
+      }
+      #points(as.numeric(rnaseq[i,idsMany]), as.numeric(rnaseq[j,idsMany]), col=annot_colours$kh17[annotCol$kh17], pch=19)
+      #points(as.numeric(rnaseq[i,idsSome]), as.numeric(rnaseq[j,idsSome]), col='violet', pch=19)
+      
+      #points(as.numeric(rnaseq[i,idsManyT]), as.numeric(rnaseq[j,idsManyT]), col='grey', pch=3)
+      #points(as.numeric(rnaseq[i,idsSomeT]), as.numeric(rnaseq[j,idsSomeT]), col='violet', pch=3)
+      
+    }
+    #cor(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]))
+  })
+})
+
+
+
+##compare ELF4 and MAF2 expression
+phys=read.csv(file='data/physiology.csv', header=T)
+rownames(phys)=paste("WT_",substring(phys[,1], 3), "_C", sep="")
+rownames(phys)[1]="TNZ_1_C"
+rownames(phys)[2]="WS_2_C"
+
+physT=phys
+rownames(physT)=paste("WT_",substring(phys[,1], 3), "_T", sep="")
+rownames(physT)[1]="TNZ_1_T"
+rownames(physT)[2]="WS_2_T"
+
+physTogether=rbind(phys, physT)
+i="AT5G65050"
+j="AT2G40080"
+plot(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j,-1]), main=paste(i,j), xlab=i, ylab=j)
+
+cs=grep("_C", colnames(rnaseq))
+plot(as.numeric(rnaseq[i,cs]), as.numeric(rnaseq[j,cs]), main=paste(i,j), xlab=i, ylab=j)
+
+cor.test(as.numeric(rnaseq[i,cs]), as.numeric(rnaseq[j,cs]))
+
+cs=grep("_T", colnames(rnaseq))
+plot(as.numeric(rnaseq[i,cs]), as.numeric(rnaseq[j,cs]), main=paste(i,j), xlab=i, ylab=j)
+
+cor.test(as.numeric(rnaseq[i,cs]), as.numeric(rnaseq[j,cs]))
+
+plot(as.numeric(rnaseq[i,rownames(phys)]), as.numeric(phys[,"ft_mean"]), main=paste(i,j), xlab=i, ylab='mean FT')
+cor.test(as.numeric(rnaseq[i,rownames(phys)]), as.numeric(phys[,"ft_mean"]))
+plot(as.numeric(rnaseq[i,rownames(physT)]), as.numeric(physT[,"ft_mean"]), main=paste(i,j), xlab=i, ylab='mean FT')
+cor.test(as.numeric(rnaseq[i,rownames(physT)]), as.numeric(physT[,"ft_mean"]))
+
+plot(as.numeric(rnaseq[j,rownames(phys)]), as.numeric(phys[,"ft_mean"]), main=paste(i,j), xlab=i, ylab='mean FT')
+cor.test(as.numeric(rnaseq[j,rownames(phys)]), as.numeric(phys[,"ft_mean"]))
+plot(as.numeric(rnaseq[j,rownames(physT)]), as.numeric(physT[,"ft_mean"]), main=paste(i,j), xlab=i, ylab='mean FT')
+cor.test(as.numeric(rnaseq[j,rownames(physT)]), as.numeric(physT[,"ft_mean"]))
+
+
+
+########################
+# Look at altitude
+
+install.packages("geonames") 
+library(geonames)
+
+options(geonamesUsername="regnet")
+require(geonames)
+
+#altitude model 1
+GNsrtm3(54.481084,-3.220625)
+
+GNgtopo30(54.481084,-3.220625)
+
+mergeEcoFiltered=mergeEco[which(!is.na(mergeEco$latitude) & !is.na(mergeEco$longitude)),]
+altitudeTable=apply(mergeEcoFiltered, 1, function(i){
+  print(i["name"])
+  
+  srtm3=GNsrtm3(i["latitude"], i["longitude"])[1, "srtm3"]
+  gtopo30=GNgtopo30(i["latitude"], i["longitude"])[1, "gtopo30"]
+  temp=c(i[c("pk", "name", "latitude", "longitude", "groupolour")], srtm3, gtopo30)
+  names(temp)=c("pk", "name", "latitude", "longitude", "groupcolour", "alt_srtm3", "alt_gtopo30")
+  temp
+})
+
+altitudeTable=t(altitudeTable)
+
+
+
+ggplot(data=altitudeTable[which(as.numeric(altitudeTable[,"alt_srtm3"])>-100),], aes(x=factor(groupcolour), y=log(as.numeric(alt_srtm3))))+geom_violin()
+
+
+ggplot(data=altitudeTable[which(as.numeric(altitudeTable[,"alt_gtopo30"])>-100),], aes(x=factor(groupcolour), y=log(as.numeric(alt_gtopo30))))+geom_violin()
+
+
+ggplot(data=altitudeTable[which(as.numeric(altitudeTable[,"alt_srtm3"])>-100),], aes(colour=factor(groupcolour), x=log(as.numeric(alt_srtm3)), y=log(as.numeric(alt_gtopo30))))+geom_point()
+
+ggplot(data=altitudeTable[which(as.numeric(altitudeTable[,"alt_srtm3"])>-100),], aes(colour=factor(groupcolour), x=log(as.numeric(alt_srtm3)), y=log(as.numeric(longitude))))+geom_point()
+
+###Todo today:
+#1. make altitude plot for supplements
+#2. Show that circadian and MAF genes independently impact flowering time
+
+#Load all of the genes that are associated with flowering time in the EN
+#Do cross-correlation heatmap in dark and light
+#Make a gene network of just those genes
+
+elasticNetGenes=read.csv('data/genes_of_interest_post_EN_DEG_ws_tnz.csv', header=T)
+
+#find all overlaps
+allGenes=unique(unlist(elasticNetGenes[,-1]))
+
+reformatedEN=t(sapply(allGenes, function(i){
+  apply(elasticNetGenes[,-1], 2, function(j){
+    i %in% j
+  })
+}))
+
+#occurs more than twice
+ids=which(rowSums(reformatedEN)>=3)
+
+colnames(reformatedEN)=gsub("DEG_ws_tnz_", "", colnames(reformatedEN))
+
+pheatmap(apply(reformatedEN[ids,], c(1,2), function(i){sum(i)}))
+
+rownames(reformatedEN)[ids]
+write.csv(reformatedEN[ids,], file='commonENgenes.csv', quote=F, row.names = T)
+#rnaseq, phys, physT
+
+#####Supplemental figure showing time of day handpicked genes are expressed (S12)
+rna_commonENGenes=rnaseq[rownames(reformatedEN)[ids],-1]
+rna_commonENGenes=apply(rna_commonENGenes[-205,], c(1,2), function(i){
+  temp=as.numeric(i)
+  if(is.na(temp) | is.nan(temp) | is.infinite(temp)){0}else{temp}})
+
+annot_conditions=data.frame(row.names = colnames(rna_commonENGenes), condition=factor(c("dark", "light"))[1+grepl("_T", colnames(rna_commonENGenes))])
+
+
+handpickedGenes=read.csv('data/handPickedElasticNetGenes.csv')
+
+annot_specialGenes=data.frame(row.names = rownames(rna_commonENGenes), genes=factor(c("not selected", "selected"))[1+rownames(rna_commonENGenes)%in%handpickedGenes[,1]])
+
+
+pheatmap(rna_commonENGenes, scale="row", annotation_col = annot_conditions, show_rownames = F, show_colnames = F, 
+         color = colorRampPalette(rev(brewer.pal(n = 7, name = "RdBu")))(100), filename = "heatmap_all_RNAseq.png")
+
+rownames(handpickedGenes)=handpickedGenes[,1]
+#zoomed into hand-selected genes
+handpickedRNA=rna_commonENGenes[which(rownames(rna_commonENGenes) %in% handpickedGenes[,1]),]
+rownames(handpickedRNA)=handpickedGenes[rownames(handpickedRNA),2]
+pheatmap(handpickedRNA, scale="row", annotation_col = annot_conditions, show_rownames = T, show_colnames = F, 
+         color = colorRampPalette(rev(brewer.pal(n = 7, name = "RdBu")))(100), cutree_rows=3, filename = "heatmap_handpicked_RNAseq.png")
+
+
+#make supplementary figure S21: which looks at whether genes are correlating with flowering time or flowering time standard error
+phys=read.csv(file='data/physiology.csv', header=T)
+rownames(phys)=paste("WT_",substring(phys[,1], 3), "_C", sep="")
+rownames(phys)[1]="TNZ_1_C"
+rownames(phys)[2]="WS_2_C"
+
+physT=phys
+rownames(physT)=paste("WT_",substring(phys[,1], 3), "_T", sep="")
+rownames(physT)[1]="TNZ_1_T"
+rownames(physT)[2]="WS_2_T"
+
+
+
+
+Control_correlations=sapply(rnaseq[which(rowSums(rnaseq[,-1])>1350),1], function(i){
+  ft=as.numeric(phys[,"ft_mean"])
+  ftse=as.numeric(phys[,"ft_se"])
+  exp=as.numeric(rnaseq[i,rownames(phys)])
+  c(cor(ft, exp, method='spearman'), cor(ftse, exp, method='spearman'))
+})
+png("scatterplot_correlation_geneVsMean_geneVsSterr.png")
+plot(Control_correlations[1,], Control_correlations[2,], col=rgb(0.1,0.1,0.1,0.05), pch=19, xlab='Spearman cor (gene exp vs mean flowering time)', ylab='Spearman cor (gene exp vs sterr flowering time)')
+abline(c(0,1))
+dev.off()
+
+###Silencing of genes across the genome Supplementary Materials
+genesBySNP=read.csv('genesPerSNP.csv')
+
+silencedGenesPerSNP=apply(genesBySNP, 1, function(i){
+  exp=rnaseq[which(rownames(rnaseq) %in% i),-1]
+  
+  median(rowSums(exp))
+  
+  })
+
+#focus on chromosome 3:
+chr3SNPs=which(apply(genesBySNP, 1, function(i){length(grep("AT3", i))>1}))
+
+plot(log(1+silencedGenesPerSNP[chr3SNPs]))
+
+#look at expression of genes in  three SNPs near 
+snps=c("SNP596", "SNP597", "SNP598_599_600_601")
+expInRegion=rnaseq[unique(unlist(genesBySNP[,snps])),-1]
+rownames(expInRegion)=paste(unique(unlist(genesBySNP[,snps])))
+expInRegion=apply(expInRegion, c(1,2), function(i){if(is.na(i)){0}else{i}})
+expInRegion=expInRegion[which(rownames(expInRegion)!="NA"),]
+pheatmap(log(1+expInRegion))
+
+#filtered genes
+
+pheatmap(log(1+expInRegion[which(rowSums(expInRegion)>0),]))
+
+print(rownames(expInRegion)[which(rowSums(expInRegion)>0)])
+
+keyGenes=c('AT3G32030',
+           'AT3G32980',
+           'AT3G33520',
+           'AT3G32940'
+           )
+commonNames=c('TPS9',
+              'PRX32',
+              'ARP6',
+              'KH17'
+              )
+rownames(expInRegion)=sapply(rownames(expInRegion), function(i){
+  if(i %in% keyGenes){
+    commonNames[which(keyGenes==i)]
+  }else{i}
+})
+#need to annotate by allele by map
+#WxT_2.
+#WxT_47.
+#WxT_49.
+#WxT_64.
+#WxT_68.
+tnz1=c("WT_2_C", "WT_2_T",
+       "WT_47_C", "WT_47_T",
+       "WT_49_C", "WT_49_T",
+       "WT_64_C", "WT_64_T",
+       "WT_68_C", "WT_68_T")
+
+annot_genMap=data.frame(row.names=colnames(expInRegion), genotype=rep("Ws-2", length(colnames(expInRegion))))
+annot_genMap[tnz1,"genotype"]="Tnz-1"
+pheatmap(log(1+expInRegion[which(rowSums(expInRegion)>0),]), annotation_col = annot_genMap, show_colnames =F, filename='heatmap_chr3Expression.png')
+
+
+commonCoefs=rownames(reformatedEN)[ids]
+commonCoefs=commonCoefs[which(!is.na(commonCoefs))]
+corC=sapply(commonCoefs, function(i){
+  expI=rnaseq[i,rownames(phys)]
+  sapply(commonCoefs, function(j){
+    expJ=rnaseq[j, rownames(phys)]
+    cor(as.numeric(expI), as.numeric(expJ))
+  })
+})
+
+a=pheatmap(abs(corC), cutree_rows=4, cutree_cols=4)
+
+clustsCorC=cutree(a$tree_row, 4)
+table(clustsCorC)
+
+
+pheatmap(rnaseq[names(clustsCorC),-1], scale='row')
+
+
+#read in elastic net common genes (>3 sets), hand selected
+
+handPicked=read.csv('data/handPickedElasticNetGenes.csv', header=T)
+
+RNAvals=rnaseq[handPicked[,1],-1]
+
+rownames(RNAvals)=handPicked[,2]
+
+pheatmap(RNAvals, scale='row')
+
+#order x-axis by physiology
+orderRNAvals=c(rownames(phys)[order(phys$ft_mean)], rownames(physT)[order(phys$ft_mean)])
+orderRNAvalsSE=c(rownames(phys)[order(phys$ft_se)], rownames(physT)[order(phys$ft_se)])
+
+
+pheatmap(RNAvals[,orderRNAvals], scale='row', cluster_cols = F)
+
+#crossCorrelation
+crossCorHP=sapply(handPicked[,1], function(i){
+  sapply(handPicked[,1], function(j){
+    cor(as.numeric(rnaseq[i,-1]), as.numeric(rnaseq[j, -1]))
+  })
+})
+rownames(crossCorHP)=handPicked[,2]
+colnames(crossCorHP)=handPicked[,2]
+a=pheatmap(crossCorHP)
+clustsCorHP=cutree(a$tree_row, 3)
+
+annotHP=data.frame('condition'=factor(clustsCorHP))
+annotCol=list(
+  condition=c('1'='black', '2'='lightyellow', '3'='grey')
+)
+
+pheatmap(crossCorHP, annotation_row = annotHP, annotation_col = annotHP, annotation_colors = annotCol)
+#now let's look the correlation between these genes and flowering time in each condition
+
+physCorHS=sapply(handPicked[,1], function(i){
+  expC=as.numeric(rnaseq[i,rownames(phys)])
+  expT=as.numeric(rnaseq[i, rownames(physT)])
+  c(cor(expC, phys$ft_mean), cor(expT, physT$ft_mean),
+    cor(expC, phys$ft_se), cor(expT, physT$ft_se))
+})
+colnames(physCorHS)=handPicked[,2]
+rownames(physCorHS)=c('FT mean, dark', 'FT mean, light', 'FT sterr, dark', 'FT sterr, light')
+annotCondSet=data.frame('condition'=factor(c(1,2,1,2)), 'variable'=c('mean', 'mean', 'st err', 'st err'), row.names=rownames(physCorHS))
+
+pheatmap(physCorHS[,order(colSums(physCorHS))], cluster_col=F, annotation_row=annotCondSet, annotation_col = annotHP, annotation_colors=annotCol)
+
+
+
+
+physCorHS=sapply(handPicked[,1], function(i){
+  expC=as.numeric(rnaseq[i,rownames(phys)])
+  expT=as.numeric(rnaseq[i, rownames(physT)])
+  c(cor(expC, phys$ft_mean, method='spearman'), cor(expT, physT$ft_mean, method='spearman'),
+    cor(expC, phys$ft_se, method='spearman'), cor(expT, physT$ft_se, method='spearman'))
+})
+colnames(physCorHS)=handPicked[,2]
+rownames(physCorHS)=c('FT mean, dark', 'FT mean, light', 'FT sterr, dark', 'FT sterr, light')
+annotCondSet=data.frame('condition'=factor(c(1,2,1,2)), 'variable'=c('mean', 'mean', 'st err', 'st err'), row.names=rownames(physCorHS))
+
+pheatmap(physCorHS[,order(colSums(physCorHS))], cluster_col=F, annotation_row=annotCondSet, annotation_col = annotHP, annotation_colors=annotCol)
+
+
+
+#key genes: 
+#cluster 2 contains PIF7 and MAF2 and it mostly contains genes from the end of Chr5: AT5G57345-AT5G67470
+#cluster 3 contains SCL33 (AT1G55310) and BBX14 (AT1G68520)
+
+
+corT=sapply(commonCoefs, function(i){
+  expI=rnaseq[i,rownames(physT)]
+  sapply(commonCoefs, function(j){
+    expJ=rnaseq[j, rownames(physT)]
+    cor(as.numeric(expI), as.numeric(expJ))
+  })
+})
+
+
+#Let's load all of the ELF4 targets and see how their expression varies with ELF4 expression
+elf4Targets=read.csv('data/ELF4Targets.txt', header=F)
+expElf4Targets=rnaseq[elf4Targets[,1],-1]
+expElf4Targets=expElf4Targets[which(!is.na(rowSums(expElf4Targets))),]
+pheatmap(expElf4Targets, scale='row')
+
+
+
+#3. Draw better cartoons/graphical abstracts
